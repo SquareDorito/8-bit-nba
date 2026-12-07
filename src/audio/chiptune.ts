@@ -102,6 +102,12 @@ export class ChiptuneSynth {
       case 'organ':
         if (this.organEnabled) this.playChargeOrgan(ctx, now);
         break;
+      case 'star_alert':
+        // Bright 8-bit coin/favorite-player power-up chime!
+        this.tone(ctx, 'square', 987.77, 987.77, 0.07, 0.08, now);       // B5
+        this.tone(ctx, 'square', 1318.51, 1318.51, 0.09, 0.09, now + 0.07); // E6
+        this.tone(ctx, 'square', 1567.98, 1567.98, 0.14, 0.09, now + 0.15); // G6
+        break;
     }
   }
 

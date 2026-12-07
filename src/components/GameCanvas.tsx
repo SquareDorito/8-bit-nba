@@ -9,11 +9,10 @@ interface GameCanvasProps {
   showShotChart: boolean;
   scanlines: boolean;
   isLive: boolean;
+  watchedPlayerIds?: Set<string>;
+  targetFps?: number;
   onFrameSync?: (playIndex: number, awayScore: number, homeScore: number) => void;
 }
-
-// 30 FPS gives authentic crisp retro pacing while cutting CPU usage 4x on 120Hz displays
-const TARGET_FRAME_MS = 1000 / 30;
 
 export function GameCanvas({
   snapshot,
@@ -21,11 +20,13 @@ export function GameCanvas({
   showShotChart,
   scanlines,
   isLive,
+  watchedPlayerIds,
+  targetFps = 30,
   onFrameSync,
 }: GameCanvasProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const optsRef = useRef({ showShotChart, isLive, snapshot, onFrameSync });
-  optsRef.current = { showShotChart, isLive, snapshot, onFrameSync };
+  const optsRef = useRef({ showShotChart, isLive, snapshot, watchedPlayerIds, targetFps, onFrameSync });
+  optsRef.current = { showShotChart, isLive, snapshot, watchedPlayerIds, targetFps, onFrameSync };
 
   // Trigger an immediate redraw if toggled while paused
   const dirtyRef = useRef(true);
@@ -55,8 +56,9 @@ export function GameCanvas({
       rafId = requestAnimationFrame(frame);
       if (tabHidden) return;
 
-      const elapsedMs = lastDraw === 0 ? TARGET_FRAME_MS : now - lastDraw;
-      if (elapsedMs < TARGET_FRAME_MS - 1 && !dirtyRef.current) return;
+      const frameMs = 1000 / Math.max(10, optsRef.current.targetFps);
+      const elapsedMs = lastDraw === 0 ? frameMs : now - lastDraw;
+      if (elapsedMs < frameMs - 1 && !dirtyRef.current) return;
 
       const status = controller.getStatus();
       // Skip redundant redraws when paused and nothing changed
@@ -68,10 +70,17 @@ export function GameCanvas({
       const dt = Math.min(0.08, Math.max(0.001, elapsedMs / 1000));
       controller.tick(dt);
 
-      const { showShotChart: sc, isLive: live, snapshot: snap, onFrameSync: sync } = optsRef.current;
+      const {
+        showShotChart: sc,
+        isLive: live,
+        snapshot: snap,
+        watchedPlayerIds: watched,
+        onFrameSync: sync,
+      } = optsRef.current;
       renderGameFrame(ctx, snap, controller.choreographer.state, {
         showShotChart: sc,
         isLive: live,
+        watchedPlayerIds: watched,
       });
 
       const idx = controller.choreographer.getCurrentPlayIndex();

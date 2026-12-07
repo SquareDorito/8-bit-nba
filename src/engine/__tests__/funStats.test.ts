@@ -19,6 +19,14 @@ describe('funStats', () => {
     expect(stats.ties).toBeGreaterThan(0);
     expect(stats.topScorers.length).toBeGreaterThan(0);
     expect(stats.topScorers[0].pts).toBeGreaterThan(5);
+
+    // Quarter linescore sums cleanly to the final score
+    expect(stats.quarters).toHaveLength(4);
+    const awaySum = stats.quarters.reduce((acc, q) => acc + q.away, 0);
+    const homeSum = stats.quarters.reduce((acc, q) => acc + q.home, 0);
+    expect(awaySum).toBe(snap.away.score);
+    expect(homeSum).toBe(snap.home.score);
+    expect(stats.fouls.period).toBe(4);
   });
 
   it('returns clean empty stats before play 0', () => {

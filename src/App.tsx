@@ -5,9 +5,16 @@ import { GamePicker } from './components/GamePicker';
 import { GameSidebar } from './components/GameSidebar';
 import { LandingPage } from './components/LandingPage';
 import { LivingRoomFrame, type ViewMode } from './components/LivingRoomFrame';
+import { QuadBoxView } from './components/QuadBoxView';
 import { createDemoSnapshot, DEMO_GAME_ID, getDemoGameCard } from './data/demoGame';
 import { fetchGameSnapshot, fetchScoreboard } from './data/espnProvider';
 import type { GameFeedSnapshot, GameSummaryCard } from './data/types';
+import {
+  isPlayerWatched,
+  loadWatchlist,
+  toggleWatchlistPlayer,
+  type WatchlistEntry,
+} from './data/watchlist';
 import { PlaybackController } from './engine/playbackController';
 
 function toIsoDate(d: Date): string {
@@ -22,17 +29,26 @@ function getYesterdayIso(): string {
   return toIsoDate(d);
 }
 
-function parseGameIdFromHash(): string | null {
+type AppRoute =
+  | { page: 'home' }
+  | { page: 'redzone' }
+  | { page: 'game'; gameId: string };
+
+function parseRouteFromHash(): AppRoute {
   const hash = window.location.hash || '';
+  if (hash.includes('/redzone')) return { page: 'redzone' };
   const match = hash.match(/watch\/game\/([a-zA-Z0-9_-]+)/);
-  return match ? match[1] : null;
+  if (match) return { page: 'game', gameId: match[1] };
+  return { page: 'home' };
 }
 
 export function App() {
-  const [gameId, setGameId] = useState<string | null>(() => parseGameIdFromHash());
+  const [route, setRoute] = useState<AppRoute>(() => parseRouteFromHash());
+  const gameId = route.page === 'game' ? route.gameId : null;
   const [snapshot, setSnapshot] = useState<GameFeedSnapshot>(() => createDemoSnapshot());
   const [loadingGame, setLoadingGame] = useState(false);
   const [gameError, setGameError] = useState<string | null>(null);
+  const [watchlist, setWatchlist] = useState<WatchlistEntry[]>(() => loadWatchlist());
 
   // Schedule / TV Guide / Landing state
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -75,27 +91,55 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot.id]);
 
-  // Navigate cleanly via hash so browser Back/Forward works between Home & Game Room
+  // Navigate cleanly via hash so browser Back/Forward works across Home, Quad-Box & Game Room
   const openGame = useCallback((id: string) => {
-    setGameId(id);
+    setRoute({ page: 'game', gameId: id });
     const target = `#/watch/game/${id}`;
     if (window.location.hash !== target) {
       window.location.hash = target;
     }
   }, []);
 
+  const openRedZone = useCallback(() => {
+    setRoute({ page: 'redzone' });
+    if (window.location.hash !== '#/redzone') {
+      window.location.hash = '#/redzone';
+    }
+  }, []);
+
   const goHome = useCallback(() => {
-    setGameId(null);
+    setRoute({ page: 'home' });
     if (window.location.hash !== '#/' && window.location.hash !== '') {
       window.location.hash = '#/';
     }
   }, []);
 
+  const handleToggleWatch = useCallback((entry: WatchlistEntry) => {
+    setWatchlist((prev) => toggleWatchlistPlayer(prev, entry));
+  }, []);
+
   useEffect(() => {
-    const onHash = () => setGameId(parseGameIdFromHash());
+    const onHash = () => setRoute(parseRouteFromHash());
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
+
+  // Sync favorite-player watchlist checker into single-game choreographer
+  useEffect(() => {
+    controller.choreographer.setWatchlistChecker((pid, name) =>
+      isPlayerWatched(watchlist, pid, name)
+    );
+  }, [controller, watchlist]);
+
+  const watchedPlayerIds = useMemo(() => {
+    const s = new Set<string>();
+    Object.values(snapshot.playerById).forEach((p) => {
+      if (isPlayerWatched(watchlist, p.id, p.displayName || p.shortName)) {
+        s.add(p.id);
+      }
+    });
+    return s;
+  }, [snapshot.playerById, watchlist]);
 
   // Fetch active game snapshot (demo or live/historical ESPN)
   useEffect(() => {
@@ -312,7 +356,7 @@ export function App() {
             <span className="logo-ball" aria-hidden="true" />
             <span>HOOPBIT.TV</span>
           </button>
-          {gameId ? (
+          {route.page !== 'home' ? (
             <button className="retro-btn sm" onClick={goHome}>
               ← ALL GAMES
             </button>
@@ -323,6 +367,13 @@ export function App() {
 
         {/* Quick Live/Demo Channel Strip */}
         <div className="quick-channels">
+          <button
+            className={`retro-btn sm redzone-btn ${route.page === 'redzone' ? 'active' : ''}`}
+            onClick={openRedZone}
+            title="Watch 2–4 NBA games side-by-side"
+          >
+            ⊞ QUAD-BOX
+          </button>
           <button
             className={`channel-pill ${gameId === DEMO_GAME_ID ? 'active' : ''}`}
             onClick={() => openGame(DEMO_GAME_ID)}
@@ -390,8 +441,8 @@ export function App() {
         )}
       </header>
 
-      {/* Landing Page vs. Game Broadcast Room */}
-      {!gameId ? (
+      {/* Landing Page vs. Multi-Game Quad-Box vs. Single-Game Broadcast Room */}
+      {route.page === 'home' ? (
         <LandingPage
           todayGames={todaySlate}
           recentGames={recentGames}
@@ -400,7 +451,20 @@ export function App() {
           loadingToday={loadingToday}
           loadingRecent={loadingRecent}
           onSelectGame={openGame}
+          onOpenRedZone={openRedZone}
           onChangeRecentDate={setRecentDate}
+        />
+      ) : route.page === 'redzone' ? (
+        <QuadBoxView
+          todayGames={todaySlate}
+          recentGames={recentGames}
+          demoCard={demoCard}
+          watchlist={watchlist}
+          audioEnabled={audioEnabled}
+          synth={synthRef.current!}
+          onToggleAudio={toggleAudio}
+          onExpandGame={openGame}
+          onBackHome={goHome}
         />
       ) : (
         <main className={`main-layout ${showSidebar && viewMode !== 'mini' ? 'with-sidebar' : ''}`}>
@@ -427,14 +491,15 @@ export function App() {
             onChangeMode={setViewMode}
             onOpenChannels={() => setPickerOpen(true)}
           >
-            <GameCanvas
-              snapshot={snapshot}
-              controller={controller}
-              showShotChart={showShotChart}
-              scanlines={scanlines}
-              isLive={isLiveBroadcast}
-              onFrameSync={handleFrameSync}
-            />
+              <GameCanvas
+                snapshot={snapshot}
+                controller={controller}
+                showShotChart={showShotChart}
+                scanlines={scanlines}
+                isLive={isLiveBroadcast}
+                watchedPlayerIds={watchedPlayerIds}
+                onFrameSync={handleFrameSync}
+              />
           </LivingRoomFrame>
 
           {/* Retro VCR / Broadcast Transport Deck */}
@@ -540,6 +605,8 @@ export function App() {
             <GameSidebar
               snapshot={snapshot}
               currentPlayIndex={playIndex}
+              watchlist={watchlist}
+              onToggleWatch={handleToggleWatch}
               onJumpToPlay={handleScrub}
             />
           </div>

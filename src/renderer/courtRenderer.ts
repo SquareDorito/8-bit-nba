@@ -21,16 +21,12 @@ const UI_FONT = '"Silkscreen", "SF Mono", Menlo, ui-monospace, monospace';
 export interface RenderOptions {
   showShotChart: boolean;
   isLive: boolean;
+  watchedPlayerIds?: Set<string>;
 }
 
 // Reusable 384x216 offscreen buffer for chunky 8-bit world rendering
 let pixelBuffer: HTMLCanvasElement | null = null;
 let pixelCtx: CanvasRenderingContext2D | null = null;
-
-// Static court cache (rebuilt only when gameId, shotChart toggle, or shot count changes)
-let courtCache: HTMLCanvasElement | null = null;
-let courtCacheCtx: CanvasRenderingContext2D | null = null;
-let courtCacheKey = '';
 
 function getPixelBuffer(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
   if (typeof document === 'undefined') return null;
@@ -44,16 +40,30 @@ function getPixelBuffer(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingCont
   return { canvas: pixelBuffer, ctx: pixelCtx };
 }
 
-function getCourtCache(): { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D } | null {
+// Per-game static court cache (supports up to 6 simultaneous games for Quad-Box!)
+const courtCaches = new Map<string, HTMLCanvasElement>();
+
+function getOrCreateCourtCache(
+  key: string,
+  drawFn: (ctx: CanvasRenderingContext2D) => void
+): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
-  if (!courtCache) {
-    courtCache = document.createElement('canvas');
-    courtCache.width = CANVAS_W;
-    courtCache.height = CANVAS_H;
-    courtCacheCtx = courtCache.getContext('2d');
+  const hit = courtCaches.get(key);
+  if (hit) return hit;
+
+  if (courtCaches.size >= 6) {
+    const oldest = courtCaches.keys().next().value;
+    if (oldest) courtCaches.delete(oldest);
   }
-  if (!courtCacheCtx) return null;
-  return { canvas: courtCache, ctx: courtCacheCtx };
+  const c = document.createElement('canvas');
+  c.width = CANVAS_W;
+  c.height = CANVAS_H;
+  const ctx = c.getContext('2d');
+  if (!ctx) return null;
+  ctx.imageSmoothingEnabled = false;
+  drawFn(ctx);
+  courtCaches.set(key, c);
+  return c;
 }
 
 function drawProjectedPolygon(
@@ -421,7 +431,8 @@ function drawCrispLedAndCenterText(
   snapshot: GameFeedSnapshot,
   state: SimulationState,
   shakeX: number,
-  shakeY: number
+  shakeY: number,
+  watchedPlayerIds?: Set<string>
 ): void {
   ctx.save();
   ctx.translate(shakeX * HUD_SCALE, shakeY * HUD_SCALE);
@@ -455,15 +466,16 @@ function drawCrispLedAndCenterText(
   ctx.fillStyle = '#ffffff';
   ctx.fillText(snapshot.home.abbr, Math.round(center.sx * HUD_SCALE), Math.round(center.sy * HUD_SCALE));
 
-  // Active player overhead nameplates (crisp, bold, super readable!)
+  // Active & watched/starred player overhead nameplates (crisp, bold, super readable!)
   for (const p of state.players) {
-    if (!p.isHighlighted && !p.hasBall) continue;
+    const isWatched = Boolean(watchedPlayerIds?.has(p.id));
+    if (!p.isHighlighted && !p.hasBall && !isWatched) continue;
     const pt = projectCourt(p.x, p.y, p.z);
     const sx = Math.round(pt.sx * HUD_SCALE);
     const sy = Math.round((pt.sy - 20) * HUD_SCALE);
 
     const lastName = p.shortName.split(' ').slice(-1)[0].toUpperCase();
-    const label = `#${p.jersey} ${lastName}`;
+    const label = `${isWatched ? '★ ' : ''}#${p.jersey} ${lastName}`;
     ctx.font = `700 11px ${UI_FONT}`;
     const tw = Math.ceil(ctx.measureText(label).width);
     const padX = 6;
@@ -472,13 +484,18 @@ function drawCrispLedAndCenterText(
     const bx = Math.max(4, Math.min(DISPLAY_W - bw - 4, Math.round(sx - bw / 2)));
     const by = Math.max(48, sy - bh);
 
-    ctx.fillStyle = 'rgba(7, 11, 20, 0.92)';
+    ctx.fillStyle = isWatched ? 'rgba(42, 28, 4, 0.94)' : 'rgba(7, 11, 20, 0.92)';
     ctx.fillRect(bx, by, bw, bh);
-    ctx.strokeStyle = p.hasBall ? '#facc15' : p.isHome ? snapshot.home.color : snapshot.away.color;
+    ctx.strokeStyle =
+      isWatched || p.hasBall
+        ? '#facc15'
+        : p.isHome
+          ? snapshot.home.color
+          : snapshot.away.color;
     ctx.lineWidth = 2;
     ctx.strokeRect(bx + 1, by + 1, bw - 2, bh - 2);
 
-    ctx.fillStyle = p.hasBall ? '#fef08a' : '#f8fafc';
+    ctx.fillStyle = isWatched || p.hasBall ? '#fef08a' : '#f8fafc';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(label, bx + bw / 2, by + bh / 2 + 0.5);
@@ -588,6 +605,41 @@ function drawCrispScorebug(
     ctx.fillText('REPLAY', 462, 22);
   }
 
+  // Away team foul dots + BONUS indicator (between score and clock)
+  const drawFoulCluster = (
+    startX: number,
+    fouls: number,
+    inBonus: boolean,
+    alignRight: boolean
+  ) => {
+    const dotSize = 6;
+    const gap = 3;
+    const totalW = 5 * dotSize + 4 * gap;
+    const x0 = alignRight ? startX - totalW : startX;
+    for (let i = 0; i < 5; i++) {
+      ctx.fillStyle = i < fouls ? (fouls >= 5 ? '#ef4444' : '#facc15') : '#23304d';
+      ctx.fillRect(x0 + i * (dotSize + gap), 10, dotSize, dotSize);
+    }
+    if (inBonus) {
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(x0, 21, totalW, 14);
+      ctx.font = `700 9px ${UI_FONT}`;
+      ctx.fillStyle = '#070b14';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('BONUS', x0 + totalW / 2, 28);
+    } else {
+      ctx.font = `700 9px ${UI_FONT}`;
+      ctx.fillStyle = '#8fa3c4';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(`PF ${fouls}`, x0 + totalW / 2, 28);
+    }
+  };
+
+  drawFoulCluster(188, state.awayFouls, state.awayInBonus, false);
+  drawFoulCluster(580, state.homeFouls, state.homeInBonus, true);
+
   // HOME BLOCK (right)
   ctx.fillStyle = state.scoreFlash.home > 0.15 ? '#facc15' : '#131c31';
   ctx.fillRect(590, 5, 74, 32);
@@ -696,17 +748,13 @@ export function renderGameFrame(
 
   drawBleachers(worldCtx, snapshot, state);
 
-  // Use cached static court (+ shot markers) to avoid redrawing 40+ polygons/arcs every frame
-  const cache = getCourtCache();
+  // Use per-game cached static court (+ shot markers) to avoid redrawing 40+ polygons/arcs every frame
   const nextCacheKey = `${snapshot.id}:${snapshot.home.color}:${options.showShotChart ? state.shotMarkers.length : -1}`;
-  if (cache) {
-    if (courtCacheKey !== nextCacheKey) {
-      courtCacheKey = nextCacheKey;
-      cache.ctx.imageSmoothingEnabled = false;
-      cache.ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
-      drawCourt(cache.ctx, snapshot, state, options.showShotChart);
-    }
-    worldCtx.drawImage(cache.canvas, 0, 0);
+  const cachedCourt = getOrCreateCourtCache(nextCacheKey, (cCtx) =>
+    drawCourt(cCtx, snapshot, state, options.showShotChart)
+  );
+  if (cachedCourt) {
+    worldCtx.drawImage(cachedCourt, 0, 0);
   } else {
     drawCourt(worldCtx, snapshot, state, options.showShotChart);
   }
@@ -723,12 +771,18 @@ export function renderGameFrame(
   items.push({ kind: 'ball', y: state.ball.y + 0.25 });
   items.sort((a, b) => a.y - b.y);
 
-  // Shadows
+  // Shadows + highlighted / watched-star floor rings
   for (const p of state.players) {
     const floorPt = projectCourt(p.x, p.y, 0);
+    const isWatched = Boolean(options.watchedPlayerIds?.has(p.id));
     worldCtx.fillStyle = 'rgba(15, 23, 42, 0.35)';
     worldCtx.fillRect(Math.round(floorPt.sx) - 4, Math.round(floorPt.sy) - 1, 8, 2);
-    if (p.isHighlighted) {
+    if (isWatched) {
+      // Glowing gold favorite-player floor halo
+      worldCtx.strokeStyle = '#facc15';
+      worldCtx.lineWidth = 1;
+      worldCtx.strokeRect(Math.round(floorPt.sx) - 6.5, Math.round(floorPt.sy) - 3.5, 13, 7);
+    } else if (p.isHighlighted) {
       worldCtx.strokeStyle = p.hasBall ? '#facc15' : '#38bdf8';
       worldCtx.lineWidth = 1;
       worldCtx.strokeRect(Math.round(floorPt.sx) - 5.5, Math.round(floorPt.sy) - 2.5, 11, 5);
@@ -789,7 +843,7 @@ export function renderGameFrame(
 
   // PASS 2: Crisp 768x432 text HUD & overlays
   ctx.imageSmoothingEnabled = true;
-  drawCrispLedAndCenterText(ctx, snapshot, state, shakeX, shakeY);
+  drawCrispLedAndCenterText(ctx, snapshot, state, shakeX, shakeY, options.watchedPlayerIds);
   drawCrispScorebug(ctx, snapshot, state, options.isLive);
   drawCrispBottomTicker(ctx, state);
   drawCrispBanner(ctx, state);

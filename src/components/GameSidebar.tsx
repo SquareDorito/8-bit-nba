@@ -1,11 +1,14 @@
 import { useMemo, useState } from 'react';
 import { computeLineupsAtPlay } from '../data/lineupTracker';
 import type { GameFeedSnapshot } from '../data/types';
+import { isPlayerWatched, type WatchlistEntry } from '../data/watchlist';
 import { computeFunStatsAtPlay } from '../engine/funStats';
 
 interface GameSidebarProps {
   snapshot: GameFeedSnapshot;
   currentPlayIndex: number;
+  watchlist: WatchlistEntry[];
+  onToggleWatch: (entry: WatchlistEntry) => void;
   onJumpToPlay: (index: number) => void;
 }
 
@@ -52,7 +55,13 @@ function CompareRow({
   );
 }
 
-export function GameSidebar({ snapshot, currentPlayIndex, onJumpToPlay }: GameSidebarProps) {
+export function GameSidebar({
+  snapshot,
+  currentPlayIndex,
+  watchlist,
+  onToggleWatch,
+  onJumpToPlay,
+}: GameSidebarProps) {
   const [tab, setTab] = useState<SidebarTab>('fun');
   const [boxFilter, setBoxFilter] = useState<'both' | 'away' | 'home'>('both');
 
@@ -72,6 +81,27 @@ export function GameSidebar({ snapshot, currentPlayIndex, onJumpToPlay }: GameSi
     activeLineups.home.forEach((p) => s.add(p.id));
     return s;
   }, [activeLineups]);
+
+  const currentPlay = snapshot.plays[Math.min(snapshot.plays.length - 1, Math.max(0, currentPlayIndex))];
+  const liveAwayTotal = currentPlay ? currentPlay.awayScore : snapshot.away.score;
+  const liveHomeTotal = currentPlay ? currentPlay.homeScore : snapshot.home.score;
+
+  // Starred players present in the current game
+  const watchedInGame = useMemo(() => {
+    const all = [
+      ...(snapshot.rosters[snapshot.away.id] ?? []).map((p) => ({
+        player: p,
+        team: snapshot.away,
+      })),
+      ...(snapshot.rosters[snapshot.home.id] ?? []).map((p) => ({
+        player: p,
+        team: snapshot.home,
+      })),
+    ];
+    return all.filter(({ player }) =>
+      isPlayerWatched(watchlist, player.id, player.displayName || player.shortName)
+    );
+  }, [snapshot, watchlist]);
 
   const visiblePlays = useMemo(() => {
     const end = Math.max(0, Math.min(snapshot.plays.length - 1, currentPlayIndex));
@@ -123,13 +153,90 @@ export function GameSidebar({ snapshot, currentPlayIndex, onJumpToPlay }: GameSi
           className={`sidebar-tab ${tab === 'box' ? 'active' : ''}`}
           onClick={() => setTab('box')}
         >
-          BOX SCORE
+          BOX ({watchedInGame.length > 0 ? `★${watchedInGame.length}` : 'ALL'})
         </button>
       </div>
 
+      {/* Always-visible Quarter Linescore + Period Fouls / Bonus Strip */}
+      <div className="linescore-strip">
+        <table className="linescore-table">
+          <thead>
+            <tr>
+              <th>TEAM</th>
+              {funStats.quarters.map((q) => (
+                <th key={q.period} className={q.period === funStats.fouls.period ? 'cur-q' : ''}>
+                  {q.label}
+                </th>
+              ))}
+              <th>T</th>
+              <th>PF</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>
+                <span className="swatch" style={{ background: snapshot.away.color }} />
+                <strong>{snapshot.away.abbr}</strong>
+                {funStats.fouls.awayInBonus && <span className="bonus-mini">B</span>}
+              </td>
+              {funStats.quarters.map((q) => (
+                <td key={q.period}>{q.away}</td>
+              ))}
+              <td className="ls-total">{liveAwayTotal}</td>
+              <td className={funStats.fouls.awayFouls >= 5 ? 'foul-warn' : ''}>
+                {funStats.fouls.awayFouls}
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <span className="swatch" style={{ background: snapshot.home.color }} />
+                <strong>{snapshot.home.abbr}</strong>
+                {funStats.fouls.homeInBonus && <span className="bonus-mini">B</span>}
+              </td>
+              {funStats.quarters.map((q) => (
+                <td key={q.period}>{q.home}</td>
+              ))}
+              <td className="ls-total">{liveHomeTotal}</td>
+              <td className={funStats.fouls.homeFouls >= 5 ? 'foul-warn' : ''}>
+                {funStats.fouls.homeFouls}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      {/* Fantasy / Favorite Player Watchlist Banner when stars are active in this game */}
+      {watchedInGame.length > 0 && (
+        <div className="watchlist-bar">
+          <span className="watchlist-title">★ WATCHING</span>
+          <div className="watchlist-chips">
+            {watchedInGame.map(({ player, team }) => {
+              const onFloor = onCourtIds.has(player.id);
+              return (
+                <button
+                  key={player.id}
+                  className={`watch-chip ${onFloor ? 'on-floor' : ''}`}
+                  onClick={() =>
+                    onToggleWatch({
+                      id: player.id,
+                      name: player.displayName || player.shortName,
+                      jersey: player.jersey,
+                      teamAbbr: team.abbr,
+                    })
+                  }
+                  title="Click to unstar player"
+                >
+                  <span className={`court-dot ${onFloor ? 'live' : ''}`} />
+                  {player.shortName}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {tab === 'fun' && (
         <div className="sidebar-scroll fun-stats-panel">
-          {/* Active Scoring Run Callout */}
           {funStats.currentRun && (
             <div
               className="run-banner"
@@ -145,7 +252,6 @@ export function GameSidebar({ snapshot, currentPlayIndex, onJumpToPlay }: GameSi
             </div>
           )}
 
-          {/* Game Pulse Counters */}
           <div className="pulse-grid">
             <div className="pulse-card">
               <div className="pulse-num">{funStats.leadChanges}</div>
@@ -163,7 +269,6 @@ export function GameSidebar({ snapshot, currentPlayIndex, onJumpToPlay }: GameSi
             </div>
           </div>
 
-          {/* Head-to-Head Arcade Shootout Comparison */}
           <div className="fun-card">
             <div className="fun-card-head">
               <span className="team-head-chip">
@@ -232,30 +337,47 @@ export function GameSidebar({ snapshot, currentPlayIndex, onJumpToPlay }: GameSi
             />
           </div>
 
-          {/* Hot Hand & Live Top Scorers */}
           {funStats.topScorers.length > 0 && (
             <div className="fun-card">
-              <div className="fun-section-title">LIVE SCORING LEADERS</div>
+              <div className="fun-section-title">LIVE SCORING LEADERS (★ TO ALERT)</div>
               <div className="hot-list">
-                {funStats.topScorers.map((pl) => (
-                  <div key={pl.id} className="hot-row">
-                    <span className="swatch" style={{ background: pl.teamColor }} />
-                    <span className="hot-name">
-                      #{pl.jersey} {pl.shortName}
-                    </span>
-                    {pl.streak >= 3 ? (
-                      <span className="fire-badge">🔥 {pl.streak} STRAIGHT</span>
-                    ) : pl.streak === 2 ? (
-                      <span className="warm-badge">2 IN A ROW</span>
-                    ) : null}
-                    <span className="hot-pts">{pl.pts} PTS</span>
-                  </div>
-                ))}
+                {funStats.topScorers.map((pl) => {
+                  const full = snapshot.playerById[pl.id];
+                  const fullName = full?.displayName || pl.shortName;
+                  const starred = isPlayerWatched(watchlist, pl.id, fullName);
+                  return (
+                    <div key={pl.id} className={`hot-row ${starred ? 'starred-row' : ''}`}>
+                      <button
+                        className={`star-btn ${starred ? 'active' : ''}`}
+                        onClick={() =>
+                          onToggleWatch({
+                            id: pl.id,
+                            name: fullName,
+                            jersey: pl.jersey,
+                            teamAbbr: pl.teamAbbr,
+                          })
+                        }
+                        title={starred ? 'Remove from alerts' : 'Star player for check-in & scoring alerts'}
+                      >
+                        {starred ? '★' : '☆'}
+                      </button>
+                      <span className="swatch" style={{ background: pl.teamColor }} />
+                      <span className="hot-name">
+                        #{pl.jersey} {pl.shortName}
+                      </span>
+                      {pl.streak >= 3 ? (
+                        <span className="fire-badge">🔥 {pl.streak}</span>
+                      ) : pl.streak === 2 ? (
+                        <span className="warm-badge">2 IN A ROW</span>
+                      ) : null}
+                      <span className="hot-pts">{pl.pts} PTS</span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
 
-          {/* Compact Win Probability Chart */}
           <div className="fun-card">
             <div className="wp-header">
               <div className="wp-team">
@@ -317,16 +439,23 @@ export function GameSidebar({ snapshot, currentPlayIndex, onJumpToPlay }: GameSi
             const isHome = play.teamId === snapshot.home.id;
             const team = isHome ? snapshot.home : snapshot.away;
             const isCurrent = index === currentPlayIndex;
+            const actor = play.actorId ? snapshot.playerById[play.actorId] : undefined;
+            const isStarPlay = Boolean(
+              play.actorId && isPlayerWatched(watchlist, play.actorId, actor?.displayName)
+            );
             return (
               <button
                 key={play.id}
-                className={`play-row ${isCurrent ? 'current' : ''} ${play.made ? 'scoring' : ''}`}
+                className={`play-row ${isCurrent ? 'current' : ''} ${play.made ? 'scoring' : ''} ${
+                  isStarPlay ? 'star-play' : ''
+                }`}
                 onClick={() => onJumpToPlay(index)}
               >
                 <div className="play-row-meta">
                   <span className="play-team-pill" style={{ background: team.color }}>
                     {team.abbr}
                   </span>
+                  {isStarPlay && <span className="star-inline">★</span>}
                   <span className="play-clock">
                     Q{play.period} {play.clock}
                   </span>
@@ -379,7 +508,7 @@ export function GameSidebar({ snapshot, currentPlayIndex, onJumpToPlay }: GameSi
                   <table className="retro-table">
                     <thead>
                       <tr>
-                        <th>PLAYER</th>
+                        <th>PLAYER (★)</th>
                         <th>PTS</th>
                         <th>REB</th>
                         <th>AST</th>
@@ -389,9 +518,37 @@ export function GameSidebar({ snapshot, currentPlayIndex, onJumpToPlay }: GameSi
                     <tbody>
                       {roster.map((p) => {
                         const onFloor = onCourtIds.has(p.id);
+                        const starred = isPlayerWatched(
+                          watchlist,
+                          p.id,
+                          p.displayName || p.shortName
+                        );
                         return (
-                          <tr key={p.id} className={onFloor ? 'on-court-row' : ''}>
+                          <tr
+                            key={p.id}
+                            className={`${onFloor ? 'on-court-row' : ''} ${
+                              starred ? 'starred-row' : ''
+                            }`}
+                          >
                             <td>
+                              <button
+                                className={`star-btn ${starred ? 'active' : ''}`}
+                                onClick={() =>
+                                  onToggleWatch({
+                                    id: p.id,
+                                    name: p.displayName || p.shortName,
+                                    jersey: p.jersey,
+                                    teamAbbr: team.abbr,
+                                  })
+                                }
+                                title={
+                                  starred
+                                    ? 'Remove favorite alert'
+                                    : 'Star player for check-in & scoring alerts'
+                                }
+                              >
+                                {starred ? '★' : '☆'}
+                              </button>
                               <span
                                 className={`court-dot ${onFloor ? 'live' : ''}`}
                                 title={onFloor ? 'On Court' : 'Bench'}

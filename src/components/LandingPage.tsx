@@ -8,6 +8,7 @@ interface LandingPageProps {
   loadingToday: boolean;
   loadingRecent: boolean;
   onSelectGame: (gameId: string) => void;
+  onOpenRedZone: () => void;
   onChangeRecentDate: (isoDate: string) => void;
 }
 
@@ -106,6 +107,7 @@ export function LandingPage({
   loadingToday,
   loadingRecent,
   onSelectGame,
+  onOpenRedZone,
   onChangeRecentDate,
 }: LandingPageProps) {
   const liveGames = todayGames.filter((g) => g.phase === 'in');
@@ -155,6 +157,9 @@ export function LandingPage({
             {liveGames.length > 0
               ? `▶ WATCH ${liveGames[0].away.abbr} @ ${liveGames[0].home.abbr} LIVE`
               : '▶ PLAY DEMO #999000'}
+          </button>
+          <button className="retro-btn redzone-btn hero-cta-sub" onClick={onOpenRedZone}>
+            ⊞ 8-BIT REDZONE (QUAD-BOX)
           </button>
           {nextUp && liveGames.length === 0 && (
             <button className="retro-btn hero-cta-sub" onClick={() => onSelectGame(nextUp.id)}>

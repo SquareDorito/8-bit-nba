@@ -53,4 +53,23 @@ describe('GameChoreographer & PlaybackController', () => {
     chor.jumpToPlay(0);
     expect(chor.state.homeScore).toBe(snap.plays[0].homeScore);
   });
+
+  it('fires star_alert chime when a watched favorite player checks in or scores', () => {
+    const snap = createDemoSnapshot();
+    const cues: SoundCue[] = [];
+    const chor = new GameChoreographer(snap, (c) => cues.push(c));
+    chor.setWatchlistChecker((pid) => pid === 'bos-6' || pid === 'bos-3');
+
+    // Trigger Tatum (bos-3) scoring play (#1)
+    chor.triggerPlay(1);
+    for (let i = 0; i < 90; i++) chor.step(1 / 30);
+    expect(cues).toContain('star_alert');
+
+    // Trigger Pritchard (bos-6) substitution check-in
+    cues.length = 0;
+    const subIdx = snap.plays.findIndex((p) => p.kind === 'substitution' && p.actorId === 'bos-6');
+    expect(subIdx).toBeGreaterThan(0);
+    chor.triggerPlay(subIdx);
+    expect(cues).toContain('star_alert');
+  });
 });

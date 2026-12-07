@@ -30,7 +30,8 @@ export type SoundCue =
   | 'whistle'
   | 'buzzer'
   | 'crowd'
-  | 'organ';
+  | 'organ'
+  | 'star_alert';
 
 export interface CourtPlayerEntity {
   id: string;
@@ -124,6 +125,10 @@ export interface SimulationState {
   attackingSide: 'left' | 'right';
   awayScore: number;
   homeScore: number;
+  awayFouls: number;
+  homeFouls: number;
+  awayInBonus: boolean;
+  homeInBonus: boolean;
   period: number;
   clock: string;
   lastPlayText: string;
@@ -152,6 +157,7 @@ export class GameChoreographer {
   private script: ActiveScript | null = null;
   private calloutSeq = 1;
   private soundListener?: (cue: SoundCue) => void;
+  private isWatchedFn?: (playerId: string, name?: string) => boolean;
   private streaks: Record<string, number> = {};
   private dribbleAccum = 0;
 
@@ -164,6 +170,34 @@ export class GameChoreographer {
 
   public setSoundListener(onSound?: (cue: SoundCue) => void): void {
     this.soundListener = onSound;
+  }
+
+  public setWatchlistChecker(fn?: (playerId: string, name?: string) => boolean): void {
+    this.isWatchedFn = fn;
+  }
+
+  private checkWatched(playerId?: string): boolean {
+    if (!playerId || !this.isWatchedFn) return false;
+    const pl = this.snapshot.playerById[playerId];
+    return this.isWatchedFn(playerId, pl?.displayName ?? pl?.shortName);
+  }
+
+  private recomputePeriodFouls(playIndex: number): void {
+    const end = Math.min(this.snapshot.plays.length - 1, Math.max(-1, playIndex));
+    const curPeriod = end >= 0 ? this.snapshot.plays[end].period : 1;
+    let awayF = 0;
+    let homeF = 0;
+    for (let i = 0; i <= end; i++) {
+      const p = this.snapshot.plays[i];
+      if (p.period !== curPeriod || p.kind !== 'foul') continue;
+      if (p.teamId === this.snapshot.away.id) awayF += 1;
+      else if (p.teamId === this.snapshot.home.id) homeF += 1;
+    }
+    const threshold = curPeriod <= 4 ? 5 : 4;
+    this.state.awayFouls = awayF;
+    this.state.homeFouls = homeF;
+    this.state.awayInBonus = homeF >= threshold;
+    this.state.homeInBonus = awayF >= threshold;
   }
 
   public updateSnapshot(next: GameFeedSnapshot): void {
@@ -209,6 +243,10 @@ export class GameChoreographer {
       attackingSide: 'left',
       awayScore: first ? Math.max(0, first.awayScore - (first.teamId === snap.away.id ? first.points : 0)) : snap.away.score,
       homeScore: first ? Math.max(0, first.homeScore - (first.teamId === snap.home.id ? first.points : 0)) : snap.home.score,
+      awayFouls: 0,
+      homeFouls: 0,
+      awayInBonus: false,
+      homeInBonus: false,
       period: first?.period ?? snap.period ?? 1,
       clock: first?.clock ?? snap.clock ?? '12:00',
       lastPlayText: snap.isDemo ? 'CARTRIDGE #999000 READY — TIP-OFF!' : `${snap.away.abbr} @ ${snap.home.abbr}`,
@@ -253,6 +291,7 @@ export class GameChoreographer {
     }
 
     this.syncLineups(clamped);
+    this.recomputePeriodFouls(clamped);
 
     if (clamped >= 0) {
       const play = this.snapshot.plays[clamped];
@@ -290,6 +329,7 @@ export class GameChoreographer {
     const play = this.snapshot.plays[playIndex];
 
     this.syncLineups(playIndex);
+    this.recomputePeriodFouls(playIndex);
     this.state.period = play.period;
     this.state.clock = play.clock;
     this.state.lastPlayText = play.text;
@@ -392,7 +432,14 @@ export class GameChoreographer {
       this.showBanner(`END OF Q${play.period}`, `${this.snapshot.away.abbr} ${play.awayScore} - ${this.snapshot.home.abbr} ${play.homeScore}`, '#fb923c', 2.4);
     } else if (play.kind === 'substitution') {
       const entering = play.actorId ? this.snapshot.playerById[play.actorId]?.shortName : 'SUB';
-      this.spawnCallout(`SUB IN: ${entering}`, 47, 47, 5, '#38bdf8', 1.3);
+      const isFav = this.checkWatched(play.actorId);
+      if (isFav) {
+        this.emitSound('star_alert');
+        this.spawnCallout(`★ ${entering} IN!`, 47, 45, 7, '#facc15', 1.8);
+        this.showBanner('★ WATCHLIST CHECK-IN', `${entering} checks into the game!`, '#facc15', 1.9);
+      } else {
+        this.spawnCallout(`SUB IN: ${entering}`, 47, 47, 5, '#38bdf8', 1.3);
+      }
     } else if (play.kind === 'foul') {
       this.emitSound('whistle');
       this.spawnCallout('FOUL!', spot.x, spot.y, 8, '#facc15', 1.1);
@@ -732,6 +779,11 @@ export class GameChoreographer {
     }
 
     if (play.made) {
+      if (this.checkWatched(play.actorId)) {
+        this.emitSound('star_alert');
+        const favName = shooter?.shortName ?? 'FAVORITE';
+        this.spawnCallout(`★ ${favName} +${play.points}!`, sc.spot.x, sc.spot.y, 14, '#facc15', 1.6);
+      }
       if (side === 'left') this.state.netRipple.left = 1;
       else this.state.netRipple.right = 1;
 

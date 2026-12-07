@@ -45,6 +45,21 @@ export interface ScoringRun {
   oppPts: number;
 }
 
+export interface QuarterLine {
+  period: number;
+  label: string;
+  away: number;
+  home: number;
+}
+
+export interface PeriodFoulState {
+  period: number;
+  awayFouls: number;
+  homeFouls: number;
+  awayInBonus: boolean;
+  homeInBonus: boolean;
+}
+
 export interface LiveFunStats {
   away: TeamSplitStats;
   home: TeamSplitStats;
@@ -53,6 +68,8 @@ export interface LiveFunStats {
   currentRun: ScoringRun | null;
   hotPlayers: HotPlayerStat[];
   topScorers: HotPlayerStat[];
+  quarters: QuarterLine[];
+  fouls: PeriodFoulState;
 }
 
 function emptyTeamStats(teamId: string, abbr: string, color: string): TeamSplitStats {
@@ -129,10 +146,25 @@ export function computeFunStatsAtPlay(
   const scoringEvents: Array<{ teamId: string; pts: number }> = [];
   const end = Math.min(snapshot.plays.length - 1, Math.max(-1, playIndex));
 
+  // Track quarter-by-quarter cumulative score & current-period fouls
+  const periodMaxEnd = new Map<number, { away: number; home: number }>();
+  const foulsByPeriod = new Map<number, { away: number; home: number }>();
+  let activePeriod = 1;
+
   for (let i = 0; i <= end; i++) {
     const p = snapshot.plays[i];
+    activePeriod = p.period || activePeriod;
     const t = byTeam[p.teamId];
     const opp = p.teamId === home.teamId ? away : home;
+
+    periodMaxEnd.set(activePeriod, { away: p.awayScore, home: p.homeScore });
+
+    if (p.kind === 'foul') {
+      const f = foulsByPeriod.get(activePeriod) ?? { away: 0, home: 0 };
+      if (p.teamId === away.teamId) f.away += 1;
+      else if (p.teamId === home.teamId) f.home += 1;
+      foulsByPeriod.set(activePeriod, f);
+    }
 
     if (t) {
       if (p.kind === 'free_throw') {
@@ -274,6 +306,40 @@ export function computeFunStatsAtPlay(
     .sort((a, b) => b.pts - a.pts || b.fgm - a.fgm)
     .slice(0, 5);
 
+  // Build Q1..Q4 (+ OT if reached) linescore
+  const maxPeriod = Math.max(4, activePeriod, snapshot.away.linescores.length, snapshot.home.linescores.length);
+  const quarters: QuarterLine[] = [];
+  let prevAwayCum = 0;
+  let prevHomeCum = 0;
+
+  for (let q = 1; q <= maxPeriod; q++) {
+    const label = q <= 4 ? `Q${q}` : `OT${q - 4}`;
+    const snapEnd = periodMaxEnd.get(q);
+    if (snapEnd) {
+      quarters.push({
+        period: q,
+        label,
+        away: Math.max(0, snapEnd.away - prevAwayCum),
+        home: Math.max(0, snapEnd.home - prevHomeCum),
+      });
+      prevAwayCum = snapEnd.away;
+      prevHomeCum = snapEnd.home;
+    } else if (q <= 4) {
+      quarters.push({ period: q, label, away: 0, home: 0 });
+    }
+  }
+
+  const curFouls = foulsByPeriod.get(activePeriod) ?? { away: 0, home: 0 };
+  const bonusThreshold = activePeriod <= 4 ? 5 : 4;
+  const fouls: PeriodFoulState = {
+    period: activePeriod,
+    awayFouls: curFouls.away,
+    homeFouls: curFouls.home,
+    // NBA rule: you are in the BONUS when your OPPONENT hits the foul threshold
+    awayInBonus: curFouls.home >= bonusThreshold,
+    homeInBonus: curFouls.away >= bonusThreshold,
+  };
+
   return {
     away,
     home,
@@ -282,5 +348,7 @@ export function computeFunStatsAtPlay(
     currentRun,
     hotPlayers,
     topScorers,
+    quarters,
+    fouls,
   };
 }
