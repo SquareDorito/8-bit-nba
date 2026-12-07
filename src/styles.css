@@ -36,6 +36,13 @@ body,
 button {
   font-family: inherit;
   cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+input,
+select {
+  touch-action: manipulation;
 }
 
 .app-root {
@@ -1999,4 +2006,298 @@ kbd {
 .quad-loading.error {
   border-color: #ef4444;
   color: #fecaca;
+}
+
+/* ============================================================================
+ * MOBILE WEB OPTIMIZATION (Phones & Small Tablets <= 768px)
+ * ============================================================================ */
+@media (max-width: 768px) {
+  .hide-mobile {
+    display: none !important;
+  }
+
+  .app-root {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  /* Compact 2-row top bar with horizontal snap channel carousel */
+  .top-bar {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 10px 8px;
+    gap: 8px;
+  }
+
+  .brand-group {
+    flex: 1;
+    justify-content: space-between;
+    min-width: 0;
+  }
+
+  .brand-logo {
+    font-size: 12px;
+    gap: 7px;
+  }
+
+  .quick-channels {
+    order: 3;
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+    gap: 6px;
+  }
+
+  .quick-channels::-webkit-scrollbar {
+    display: none;
+  }
+
+  .quick-channels > * {
+    flex-shrink: 0;
+  }
+
+  .channel-pill {
+    padding: 7px 10px;
+    font-size: 11px;
+    min-height: 36px;
+  }
+
+  .mode-switch {
+    order: 2;
+    gap: 4px;
+  }
+
+  .mode-btn,
+  .retro-btn {
+    min-height: 36px;
+    padding: 7px 10px;
+    font-size: 11px;
+  }
+
+  .retro-btn.sm {
+    min-height: 34px;
+    padding: 6px 9px;
+    font-size: 10px;
+  }
+
+  /* Edge-to-edge full-bleed broadcast stage + sticky 8-bit court while scrolling stats */
+  .main-layout,
+  .main-layout.with-sidebar {
+    padding: 0 0 18px;
+    gap: 10px;
+  }
+
+  .stage-column {
+    display: contents;
+  }
+
+  .stage-sticky-wrap {
+    position: sticky;
+    top: 0;
+    z-index: 25;
+    background: var(--bg-deep);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.55);
+  }
+
+  .court-focus-shell {
+    padding: 4px;
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+    border-top: none;
+  }
+
+  .crt-screen,
+  .crt-vignette {
+    border-radius: 4px;
+  }
+
+  /* Clean mobile Living Room CRT */
+  .living-room-scene {
+    padding: 8px;
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+  }
+
+  .room-poster,
+  .room-lamp,
+  .tv-stand {
+    display: none;
+  }
+
+  .crt-bezel-inner {
+    padding: 8px;
+    gap: 8px;
+    border-width: 3px;
+  }
+
+  .crt-glass-wrap {
+    padding: 4px;
+  }
+
+  .crt-side-panel {
+    padding: 6px 8px;
+    gap: 8px;
+  }
+
+  .knob-dial {
+    width: 22px;
+    height: 22px;
+  }
+
+  /* Touch-friendly 2-row transport deck */
+  .transport-deck {
+    margin: 0 10px;
+    padding: 10px;
+    gap: 10px;
+  }
+
+  .scrubber-wrap {
+    order: -1;
+    width: 100%;
+    min-width: 100%;
+  }
+
+  .retro-slider {
+    height: 26px;
+  }
+
+  .transport-left,
+  .transport-right {
+    flex: 1 1 auto;
+    justify-content: space-between;
+  }
+
+  /* Natural full-page scroll for Sidebar on mobile (no nested scroll trap!) */
+  .sidebar-slot {
+    padding: 0 10px;
+  }
+
+  .retro-sidebar {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+
+  .sidebar-scroll {
+    overflow: visible;
+    max-height: none;
+  }
+
+  .sidebar-tab {
+    min-height: 42px;
+    font-size: 11px;
+  }
+
+  .linescore-strip {
+    overflow-x: auto;
+  }
+
+  .retro-table {
+    font-size: 11px;
+  }
+
+  .retro-table td {
+    padding: 8px 4px;
+  }
+
+  .star-btn {
+    padding: 4px 6px 4px 2px;
+    font-size: 16px;
+  }
+
+  .play-row {
+    padding: 10px;
+  }
+
+  .play-row-text {
+    font-size: 18px;
+  }
+
+  /* Landing Page mobile grid */
+  .landing-root {
+    padding: 12px 10px 28px;
+    gap: 20px;
+  }
+
+  .landing-hero {
+    padding: 16px 14px;
+    gap: 14px;
+  }
+
+  .hero-title {
+    font-size: 15px;
+  }
+
+  .hero-sub {
+    font-size: 19px;
+  }
+
+  .hero-actions {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .hero-cta,
+  .hero-cta-sub {
+    width: 100%;
+    min-height: 44px;
+    text-align: center;
+  }
+
+  .landing-grid {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .date-controls {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .retro-date-input {
+    flex: 1;
+    min-width: 0;
+    min-height: 36px;
+  }
+
+  /* Quad-Box mobile layout */
+  .quad-root {
+    padding: 10px 8px 24px;
+    gap: 10px;
+  }
+
+  .quad-toolbar {
+    padding: 10px;
+  }
+
+  .quad-meta {
+    display: none;
+  }
+
+  .quad-tile-header {
+    padding: 7px 8px;
+  }
+
+  .quad-select {
+    min-height: 34px;
+    font-size: 12px;
+  }
+
+  /* TV Guide modal full-height mobile sheet */
+  .picker-overlay {
+    padding: 8px;
+    align-items: flex-end;
+  }
+
+  .picker-modal {
+    max-height: 90dvh;
+    padding: 14px 12px calc(16px + env(safe-area-inset-bottom, 0px));
+    gap: 14px;
+  }
+
+  .game-grid {
+    grid-template-columns: 1fr;
+  }
 }

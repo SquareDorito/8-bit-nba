@@ -286,18 +286,24 @@ export function App() {
     });
   }, []);
 
-  // Unlock Web Audio once on first user interaction, then detach listeners
+  // Unlock Web Audio once on first user interaction (including iOS Safari touchend/click)
   useEffect(() => {
     const unlock = () => {
       if (synthRef.current?.unlock()) {
         window.removeEventListener('pointerdown', unlock);
+        window.removeEventListener('touchend', unlock);
+        window.removeEventListener('click', unlock);
         window.removeEventListener('keydown', unlock);
       }
     };
     window.addEventListener('pointerdown', unlock, { passive: true });
+    window.addEventListener('touchend', unlock, { passive: true });
+    window.addEventListener('click', unlock, { passive: true });
     window.addEventListener('keydown', unlock, { passive: true });
     return () => {
       window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('touchend', unlock);
+      window.removeEventListener('click', unlock);
       window.removeEventListener('keydown', unlock);
     };
   }, []);
@@ -424,7 +430,7 @@ export function App() {
               2 ROOM
             </button>
             <button
-              className={`mode-btn ${viewMode === 'mini' ? 'active' : ''}`}
+              className={`mode-btn hide-mobile ${viewMode === 'mini' ? 'active' : ''}`}
               onClick={() => setViewMode('mini')}
               title="Mini-Player Corner Widget (3)"
             >
@@ -481,16 +487,17 @@ export function App() {
               </div>
             )}
 
-          <LivingRoomFrame
-            mode={viewMode}
-            snapshot={snapshot}
-            audioEnabled={audioEnabled}
-            scanlines={scanlines}
-            onToggleAudio={toggleAudio}
-            onToggleScanlines={() => setScanlines((v) => !v)}
-            onChangeMode={setViewMode}
-            onOpenChannels={() => setPickerOpen(true)}
-          >
+          <div className="stage-sticky-wrap">
+            <LivingRoomFrame
+              mode={viewMode}
+              snapshot={snapshot}
+              audioEnabled={audioEnabled}
+              scanlines={scanlines}
+              onToggleAudio={toggleAudio}
+              onToggleScanlines={() => setScanlines((v) => !v)}
+              onChangeMode={setViewMode}
+              onOpenChannels={() => setPickerOpen(true)}
+            >
               <GameCanvas
                 snapshot={snapshot}
                 controller={controller}
@@ -500,7 +507,8 @@ export function App() {
                 watchedPlayerIds={watchedPlayerIds}
                 onFrameSync={handleFrameSync}
               />
-          </LivingRoomFrame>
+            </LivingRoomFrame>
+          </div>
 
           {/* Retro VCR / Broadcast Transport Deck */}
           <div className="transport-deck">
