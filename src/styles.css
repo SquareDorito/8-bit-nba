@@ -161,10 +161,6 @@ select {
   display: inline-block;
 }
 
-.pill-dot.demo {
-  background: var(--accent-cyan);
-}
-
 .pill-dot.live {
   background: var(--accent-live);
   box-shadow: 0 0 7px var(--accent-live);

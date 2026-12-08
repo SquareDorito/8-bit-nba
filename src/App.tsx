@@ -417,7 +417,7 @@ export function App() {
           )}
         </div>
 
-        {/* Quick Live/Demo Channel Strip */}
+        {/* Quick Channel Strip */}
         <div className="quick-channels">
           <button
             className={`retro-btn sm redzone-btn ${route.page === 'redzone' ? 'active' : ''}`}
@@ -425,13 +425,6 @@ export function App() {
             title="Watch 2–4 NBA games side-by-side"
           >
             ⊞ QUAD-BOX
-          </button>
-          <button
-            className={`channel-pill ${gameId === DEMO_GAME_ID ? 'active' : ''}`}
-            onClick={() => openGame(DEMO_GAME_ID)}
-          >
-            <span className="pill-dot demo" />
-            DEMO #999000
           </button>
           {quickGames.map((g) => (
             <button
