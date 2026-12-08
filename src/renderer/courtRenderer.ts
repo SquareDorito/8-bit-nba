@@ -16,7 +16,7 @@ export const HUD_SCALE = 2;
 export const DISPLAY_W = CANVAS_W * HUD_SCALE; // 768
 export const DISPLAY_H = CANVAS_H * HUD_SCALE; // 432
 
-const UI_FONT = '"Silkscreen", "SF Mono", Menlo, ui-monospace, monospace';
+const UI_FONT = '"Pixelify Sans", "SF Mono", Menlo, ui-monospace, monospace';
 
 export interface RenderOptions {
   showShotChart: boolean;

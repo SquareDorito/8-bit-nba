@@ -11,8 +11,8 @@
   --accent-live: #ef4444;
   --wood-dark: #4a2e1b;
   --wood-mid: #6b4226;
-  --font-pixel: 'Press Start 2P', 'Silkscreen', ui-monospace, monospace;
-  --font-ui: 'Silkscreen', 'SF Mono', Menlo, ui-monospace, monospace;
+  --font-pixel: 'Press Start 2P', 'Pixelify Sans', ui-monospace, monospace;
+  --font-ui: 'Pixelify Sans', 'SF Mono', Menlo, ui-monospace, monospace;
   --font-retro: 'VT323', ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
@@ -29,7 +29,7 @@ body,
   background: var(--bg-deep);
   color: var(--text-main);
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: 14px;
   line-height: 1.4;
 }
 
