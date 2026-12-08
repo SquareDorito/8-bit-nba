@@ -34,21 +34,32 @@ type AppRoute =
   | { page: 'redzone' }
   | { page: 'game'; gameId: string };
 
-function parseRouteFromHash(): AppRoute {
+function parseCurrentRoute(): AppRoute {
+  const path = window.location.pathname || '/';
   const hash = window.location.hash || '';
-  if (hash.includes('/redzone')) return { page: 'redzone' };
-  const match = hash.match(/watch\/game\/([a-zA-Z0-9_-]+)/);
-  if (match) return { page: 'game', gameId: match[1] };
+
+  if (path === '/redzone' || hash.includes('/redzone')) {
+    return { page: 'redzone' };
+  }
+  const pathMatch = path.match(/^\/watch\/game\/([a-zA-Z0-9_-]+)/);
+  if (pathMatch) {
+    return { page: 'game', gameId: pathMatch[1] };
+  }
+  const hashMatch = hash.match(/watch\/game\/([a-zA-Z0-9_-]+)/);
+  if (hashMatch) {
+    return { page: 'game', gameId: hashMatch[1] };
+  }
   return { page: 'home' };
 }
 
 export function App() {
-  const [route, setRoute] = useState<AppRoute>(() => parseRouteFromHash());
+  const [route, setRoute] = useState<AppRoute>(() => parseCurrentRoute());
   const gameId = route.page === 'game' ? route.gameId : null;
   const [snapshot, setSnapshot] = useState<GameFeedSnapshot>(() => createDemoSnapshot());
   const [loadingGame, setLoadingGame] = useState(false);
   const [gameError, setGameError] = useState<string | null>(null);
   const [watchlist, setWatchlist] = useState<WatchlistEntry[]>(() => loadWatchlist());
+  const [shareCopied, setShareCopied] = useState(false);
 
   // Schedule / TV Guide / Landing state
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -91,26 +102,26 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [snapshot.id]);
 
-  // Navigate cleanly via hash so browser Back/Forward works across Home, Quad-Box & Game Room
+  // Navigate with clean path URLs (/watch/game/:id, /redzone) so iMessage & Slack unfurl per-game OG previews!
   const openGame = useCallback((id: string) => {
     setRoute({ page: 'game', gameId: id });
-    const target = `#/watch/game/${id}`;
-    if (window.location.hash !== target) {
-      window.location.hash = target;
+    const target = `/watch/game/${id}`;
+    if (window.location.pathname !== target || window.location.hash) {
+      window.history.pushState(null, '', target);
     }
   }, []);
 
   const openRedZone = useCallback(() => {
     setRoute({ page: 'redzone' });
-    if (window.location.hash !== '#/redzone') {
-      window.location.hash = '#/redzone';
+    if (window.location.pathname !== '/redzone' || window.location.hash) {
+      window.history.pushState(null, '', '/redzone');
     }
   }, []);
 
   const goHome = useCallback(() => {
     setRoute({ page: 'home' });
-    if (window.location.hash !== '#/' && window.location.hash !== '') {
-      window.location.hash = '#/';
+    if (window.location.pathname !== '/' || window.location.hash) {
+      window.history.pushState(null, '', '/');
     }
   }, []);
 
@@ -118,11 +129,46 @@ export function App() {
     setWatchlist((prev) => toggleWatchlistPlayer(prev, entry));
   }, []);
 
+  const handleShareGame = useCallback(() => {
+    if (!gameId) return;
+    const shareUrl = `${window.location.origin}/watch/game/${gameId}`;
+    if (navigator.clipboard?.writeText) {
+      void navigator.clipboard.writeText(shareUrl);
+    }
+    setShareCopied(true);
+    window.setTimeout(() => setShareCopied(false), 2000);
+  }, [gameId]);
+
+  // Upgrade legacy #/watch/game/:id links cleanly to path URLs & sync Back/Forward navigation
   useEffect(() => {
-    const onHash = () => setRoute(parseRouteFromHash());
-    window.addEventListener('hashchange', onHash);
-    return () => window.removeEventListener('hashchange', onHash);
+    const hash = window.location.hash || '';
+    const hashGame = hash.match(/watch\/game\/([a-zA-Z0-9_-]+)/);
+    if (hashGame) {
+      window.history.replaceState(null, '', `/watch/game/${hashGame[1]}`);
+    } else if (hash.includes('/redzone')) {
+      window.history.replaceState(null, '', '/redzone');
+    }
+
+    const onNav = () => setRoute(parseCurrentRoute());
+    window.addEventListener('popstate', onNav);
+    window.addEventListener('hashchange', onNav);
+    return () => {
+      window.removeEventListener('popstate', onNav);
+      window.removeEventListener('hashchange', onNav);
+    };
   }, []);
+
+  // Keep browser tab title synced with the live matchup
+  useEffect(() => {
+    if (route.page === 'home') {
+      document.title = 'HOOPBIT.TV — 8-Bit Live NBA Broadcast';
+    } else if (route.page === 'redzone') {
+      document.title = '8-Bit RedZone Quad-Box — HOOPBIT.TV';
+    } else if (snapshot.id === route.gameId || snapshot.isDemo) {
+      const livePrefix = !snapshot.isDemo && snapshot.phase === 'in' ? 'LIVE: ' : '';
+      document.title = `${livePrefix}${snapshot.away.abbr} ${snapshot.away.score} @ ${snapshot.home.abbr} ${snapshot.home.score} — HOOPBIT.TV`;
+    }
+  }, [route, snapshot]);
 
   // Sync favorite-player watchlist checker into single-game choreographer
   useEffect(() => {
@@ -603,6 +649,13 @@ export function App() {
                 title={audioEnabled ? 'Mute Audio (M)' : 'Unmute Audio (M)'}
               >
                 {audioEnabled ? '🔊 SOUND' : '🔇 MUTED'}
+              </button>
+              <button
+                className={`retro-btn sm ${shareCopied ? 'active' : ''}`}
+                onClick={handleShareGame}
+                title="Copy shareable game link with live iMessage preview"
+              >
+                {shareCopied ? '✓ COPIED!' : '🔗 SHARE'}
               </button>
             </div>
           </div>
